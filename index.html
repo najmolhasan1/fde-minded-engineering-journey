@@ -968,6 +968,21 @@
             color: #666;
         }
 
+        .gesture-hint {
+            text-align: center;
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            margin: -16px auto 16px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+        }
+
+        .gesture-hint i {
+            color: var(--primary);
+        }
+
         .download-status {
             margin-top: 10px;
             padding: 10px;
@@ -1070,6 +1085,11 @@
                 width: 100%;
                 height: auto;
                 margin-bottom: 18px;
+            }
+
+            .gesture-hint {
+                margin: -8px auto 12px;
+                font-size: 0.8rem;
             }
 
             .preview-controls {
@@ -1226,6 +1246,8 @@
                         <p style="margin-top:0px; color: #8a8d91;">Upload a photo to see preview</p>
                     </div>
                 </div>
+
+                <p class="gesture-hint"><i class="fas fa-hand-pointer"></i> Drag to move · Pinch with 2 fingers to zoom</p>
 
                 <div class="preview-controls">
                     <div class="control-group">
