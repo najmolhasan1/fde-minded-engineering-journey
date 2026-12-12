@@ -404,7 +404,7 @@
             position: absolute;
             width: 100%;
             height: 100%;
-            object-fit: cover;
+            object-fit: contain;
             z-index: 1;
             border-radius: 0;
             transition: transform 0.3s ease;
@@ -415,6 +415,7 @@
         .preview-container.has-image {
             cursor: grab;
             touch-action: none;
+            background-color: #ffffff;
         }
 
         .preview-container.has-image.is-dragging {
@@ -1834,44 +1835,39 @@
             const frameImg = new Image();
             frameImg.crossOrigin = "anonymous";
 
+            function drawUserImageContain(ctx) {
+                // Fill background with white
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 0, 2048, 2048);
+
+                // Fit the entire original image inside the 2048x2048 canvas without auto-cropping
+                const canvasAspect = 2048 / 2048;
+                const imageAspect = originalImageWidth / originalImageHeight;
+
+                let drawWidth, drawHeight;
+                if (imageAspect > canvasAspect) {
+                    drawWidth = 2048;
+                    drawHeight = originalImageHeight * (2048 / originalImageWidth);
+                } else {
+                    drawHeight = 2048;
+                    drawWidth = originalImageWidth * (2048 / originalImageHeight);
+                }
+
+                // Apply user's zoom level
+                drawWidth *= scale;
+                drawHeight *= scale;
+
+                // Calculate offset to center the image and apply user's position adjustments
+                const positionScale = 2048 / (previewContainer.clientWidth || 400);
+                const offsetX = (2048 - drawWidth) / 2 + posX * positionScale;
+                const offsetY = (2048 - drawHeight) / 2 + posY * positionScale;
+
+                ctx.drawImage(uploadedImage, offsetX, offsetY, drawWidth, drawHeight);
+            }
+
             frameImg.onload = function () {
                 try {
-                    // Fill background with white
-                    ctx.fillStyle = '#ffffff';
-                    ctx.fillRect(0, 0, 2048, 2048);
-
-                    // Calculate aspect ratios
-                    const canvasAspect = 2048 / 2048;
-                    const imageAspect = originalImageWidth / originalImageHeight;
-
-                    let drawWidth, drawHeight, offsetX, offsetY;
-
-                    // Calculate dimensions for "cover" effect
-                    if (imageAspect > canvasAspect) {
-                        // Image is wider than canvas
-                        drawHeight = 2048;
-                        drawWidth = originalImageWidth * (2048 / originalImageHeight);
-                    } else {
-                        // Image is taller than canvas
-                        drawWidth = 2048;
-                        drawHeight = originalImageHeight * (2048 / originalImageWidth);
-                    }
-
-                    // Apply user's zoom level
-                    drawWidth *= scale;
-                    drawHeight *= scale;
-
-                    // Calculate offset to center the image
-                    offsetX = (2048 - drawWidth) / 2;
-                    offsetY = (2048 - drawHeight) / 2;
-
-                    // Apply user's position adjustments
-                    const positionScale = 2048 / (document.querySelector('.preview-container').clientWidth || 400);
-                    offsetX += posX * positionScale;
-                    offsetY += posY * positionScale;
-
-                    // Draw the user's image with "cover" effect
-                    ctx.drawImage(uploadedImage, offsetX, offsetY, drawWidth, drawHeight);
+                    drawUserImageContain(ctx);
 
                     // Draw selected frame overlay on top
                     ctx.drawImage(frameImg, 0, 0, 2048, 2048);
@@ -1905,42 +1901,7 @@
             frameImg.onerror = function () {
                 try {
                     // If frame fails to load, proceed without frame
-                    // Fill background with white
-                    ctx.fillStyle = '#ffffff';
-                    ctx.fillRect(0, 0, 2048, 2048);
-
-                    // Calculate aspect ratios
-                    const canvasAspect = 2048 / 2048;
-                    const imageAspect = originalImageWidth / originalImageHeight;
-
-                    let drawWidth, drawHeight, offsetX, offsetY;
-
-                    // Calculate dimensions for "cover" effect
-                    if (imageAspect > canvasAspect) {
-                        // Image is wider than canvas
-                        drawHeight = 2048;
-                        drawWidth = originalImageWidth * (2048 / originalImageHeight);
-                    } else {
-                        // Image is taller than canvas
-                        drawWidth = 2048;
-                        drawHeight = originalImageHeight * (2048 / originalImageWidth);
-                    }
-
-                    // Apply user's zoom level
-                    drawWidth *= scale;
-                    drawHeight *= scale;
-
-                    // Calculate offset to center the image
-                    offsetX = (2048 - drawWidth) / 2;
-                    offsetY = (2048 - drawHeight) / 2;
-
-                    // Apply user's position adjustments
-                    const positionScale = 2048 / (document.querySelector('.preview-container').clientWidth || 400);
-                    offsetX += posX * positionScale;
-                    offsetY += posY * positionScale;
-
-                    // Draw the user's image
-                    ctx.drawImage(uploadedImage, offsetX, offsetY, drawWidth, drawHeight);
+                    drawUserImageContain(ctx);
 
                     // Draw a border
                     ctx.strokeStyle = '#1877f2';
