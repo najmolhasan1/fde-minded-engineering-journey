@@ -408,6 +408,21 @@
             z-index: 1;
             border-radius: 0;
             transition: transform 0.3s ease;
+            user-select: none;
+            -webkit-user-drag: none;
+        }
+
+        .preview-container.has-image {
+            cursor: grab;
+            touch-action: none;
+        }
+
+        .preview-container.has-image.is-dragging {
+            cursor: grabbing;
+        }
+
+        .preview-container.has-image.is-dragging #previewImage {
+            transition: none;
         }
 
         #frameOverlay {
@@ -1198,7 +1213,7 @@
                 <h2 class="section-title"><i class="fas fa-eye"></i> প্রিভিউ</h2>
 
                 <div class="preview-container">
-                    <img id="previewImage" src="" alt="Uploaded Image Preview" class="hidden">
+                    <img id="previewImage" src="" alt="Uploaded Image Preview" class="hidden" draggable="false">
                     <img id="frameOverlay" src="profile-frame.png" alt="Frame Overlay">
                     <div id="defaultPreview" class="default-preview">
                         <i class="fas fa-user-circle"
@@ -1255,7 +1270,7 @@
         <div class="stats-container">
             <i class="fas fa-eye"></i>
             <span>মোট প্রোফাইল জেনারেট হয়েছে:</span>
-            <span class="stats-count" id="totalGeneratedCount">1,000</span>
+            <span class="stats-count" id="totalGeneratedCount">100</span>
         </div>
 
         <div class="instructions">
@@ -1355,8 +1370,14 @@
         const frameOptions = document.querySelectorAll('.frame-option');
         const totalGeneratedCount = document.getElementById('totalGeneratedCount');
 
-        // Stats Counter Logic
-        let count = parseInt(localStorage.getItem('generatedCount')) || 1000;
+        // Stats Counter Logic (shared real-time count starting from 100)
+        const BASE_COUNT = 100;
+        const COUNTER_KEY = 'fde_minded_ph_profile_generated_count_v1';
+        const COUNTER_API_BASE = 'https://countapi.mileshilliard.com/api/v1';
+        const LOCAL_COUNT_CACHE_KEY = 'fde_generated_count_cache';
+
+        let count = Math.max(BASE_COUNT, parseInt(localStorage.getItem(LOCAL_COUNT_CACHE_KEY), 10) || BASE_COUNT);
+        let isUpdatingRemoteCount = false;
         updateCountDisplay();
 
 
@@ -1364,11 +1385,65 @@
             totalGeneratedCount.textContent = count.toLocaleString();
         }
 
-        function incrementCount() {
-            count++;
-            localStorage.setItem('generatedCount', count);
-            updateCountDisplay();
+        async function fetchRemoteCount() {
+            if (isUpdatingRemoteCount) return;
+            try {
+                const res = await fetch(`${COUNTER_API_BASE}/get/${COUNTER_KEY}`, { cache: 'no-store' });
+                if (res.status === 404) {
+                    if (!isUpdatingRemoteCount) {
+                        count = BASE_COUNT;
+                        localStorage.setItem(LOCAL_COUNT_CACHE_KEY, count);
+                        updateCountDisplay();
+                    }
+                    return;
+                }
+                if (!res.ok) return;
+                const data = await res.json();
+                const remoteVal = parseInt(data.value, 10);
+                if (!Number.isNaN(remoteVal) && !isUpdatingRemoteCount) {
+                    count = BASE_COUNT + remoteVal;
+                    localStorage.setItem(LOCAL_COUNT_CACHE_KEY, count);
+                    updateCountDisplay();
+                }
+            } catch (e) {
+                // Keep cached count if offline
+            }
         }
+
+        async function incrementCount() {
+            isUpdatingRemoteCount = true;
+            count++;
+            localStorage.setItem(LOCAL_COUNT_CACHE_KEY, count);
+            updateCountDisplay();
+            try {
+                const res = await fetch(`${COUNTER_API_BASE}/hit/${COUNTER_KEY}`, { cache: 'no-store' });
+                if (res.ok) {
+                    const data = await res.json();
+                    const remoteVal = parseInt(data.value, 10);
+                    if (!Number.isNaN(remoteVal)) {
+                        count = BASE_COUNT + remoteVal;
+                        localStorage.setItem(LOCAL_COUNT_CACHE_KEY, count);
+                        updateCountDisplay();
+                    }
+                }
+            } catch (e) {
+                // Optimistic increment already stored
+            } finally {
+                isUpdatingRemoteCount = false;
+            }
+        }
+
+        fetchRemoteCount();
+        setInterval(() => {
+            if (document.visibilityState === 'visible') {
+                fetchRemoteCount();
+            }
+        }, 8000);
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+                fetchRemoteCount();
+            }
+        });
 
 
         // Nav Toggle
@@ -1502,6 +1577,68 @@
             updatePreview();
         });
 
+        // Touch & mouse drag to move preview image directly
+        const previewContainer = document.querySelector('.preview-container');
+        let isDraggingPreview = false;
+        let dragStartX = 0;
+        let dragStartY = 0;
+        let dragStartPosX = 0;
+        let dragStartPosY = 0;
+
+        function startPreviewDrag(clientX, clientY) {
+            if (!uploadedImage) return;
+            isDraggingPreview = true;
+            dragStartX = clientX;
+            dragStartY = clientY;
+            dragStartPosX = posX;
+            dragStartPosY = posY;
+            previewContainer.classList.add('is-dragging');
+        }
+
+        function movePreviewDrag(clientX, clientY) {
+            if (!isDraggingPreview || !uploadedImage) return;
+            posX = Math.round(dragStartPosX + (clientX - dragStartX));
+            posY = Math.round(dragStartPosY + (clientY - dragStartY));
+            updatePreview();
+        }
+
+        function endPreviewDrag() {
+            if (!isDraggingPreview) return;
+            isDraggingPreview = false;
+            previewContainer.classList.remove('is-dragging');
+        }
+
+        previewContainer.addEventListener('touchstart', (e) => {
+            if (!uploadedImage) return;
+            if (e.touches.length !== 1) {
+                endPreviewDrag();
+                return;
+            }
+            startPreviewDrag(e.touches[0].clientX, e.touches[0].clientY);
+        }, { passive: true });
+
+        previewContainer.addEventListener('touchmove', (e) => {
+            if (!isDraggingPreview || !uploadedImage || e.touches.length !== 1) return;
+            e.preventDefault();
+            movePreviewDrag(e.touches[0].clientX, e.touches[0].clientY);
+        }, { passive: false });
+
+        previewContainer.addEventListener('touchend', endPreviewDrag);
+        previewContainer.addEventListener('touchcancel', endPreviewDrag);
+
+        previewContainer.addEventListener('mousedown', (e) => {
+            if (!uploadedImage || e.button !== 0) return;
+            e.preventDefault();
+            startPreviewDrag(e.clientX, e.clientY);
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (!isDraggingPreview) return;
+            movePreviewDrag(e.clientX, e.clientY);
+        });
+
+        window.addEventListener('mouseup', endPreviewDrag);
+
         // ===== Download helpers (Facebook / Messenger / Instagram in-app browser fix) =====
         const ua = navigator.userAgent || '';
         const isInAppBrowser = /FBAN|FBAV|FB_IAB|FBIOS|FB4A|FBMD|Messenger|Instagram|LinkedInApp|Line\/|; wv\)/i.test(ua);
@@ -1630,6 +1767,7 @@
                     previewImage.src = e.target.result;
                     previewImage.classList.remove('hidden');
                     defaultPreview.classList.add('hidden');
+                    previewContainer.classList.add('has-image');
 
                     // Reset transformations
                     scale = 1;
