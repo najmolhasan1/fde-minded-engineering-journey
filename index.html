@@ -1006,6 +1006,10 @@
             min-width: 0;
         }
 
+        .preview-section {
+            scroll-margin-top: 90px;
+        }
+
         img {
             max-width: 100%;
         }
@@ -1578,13 +1582,31 @@
             updatePreview();
         });
 
-        // Touch & mouse drag to move preview image directly
+        // Touch (1-finger drag + 2-finger pinch zoom) & mouse drag to move preview image directly
         const previewContainer = document.querySelector('.preview-container');
         let isDraggingPreview = false;
+        let isPinchingPreview = false;
         let dragStartX = 0;
         let dragStartY = 0;
         let dragStartPosX = 0;
         let dragStartPosY = 0;
+        let pinchStartDist = 0;
+        let pinchStartScale = 1;
+        let pinchStartMidX = 0;
+        let pinchStartMidY = 0;
+        let pinchStartPosX = 0;
+        let pinchStartPosY = 0;
+
+        function getTouchDistance(t1, t2) {
+            return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+        }
+
+        function getTouchMidpoint(t1, t2) {
+            return {
+                x: (t1.clientX + t2.clientX) / 2,
+                y: (t1.clientY + t2.clientY) / 2
+            };
+        }
 
         function startPreviewDrag(clientX, clientY) {
             if (!uploadedImage) return;
@@ -1604,27 +1626,62 @@
         }
 
         function endPreviewDrag() {
-            if (!isDraggingPreview) return;
+            if (!isDraggingPreview && !isPinchingPreview) return;
             isDraggingPreview = false;
+            isPinchingPreview = false;
             previewContainer.classList.remove('is-dragging');
         }
 
         previewContainer.addEventListener('touchstart', (e) => {
             if (!uploadedImage) return;
-            if (e.touches.length !== 1) {
+            if (e.touches.length === 1) {
+                isPinchingPreview = false;
+                startPreviewDrag(e.touches[0].clientX, e.touches[0].clientY);
+            } else if (e.touches.length === 2) {
+                e.preventDefault();
+                isDraggingPreview = false;
+                isPinchingPreview = true;
+                previewContainer.classList.add('is-dragging');
+                pinchStartDist = getTouchDistance(e.touches[0], e.touches[1]);
+                pinchStartScale = scale;
+                const mid = getTouchMidpoint(e.touches[0], e.touches[1]);
+                pinchStartMidX = mid.x;
+                pinchStartMidY = mid.y;
+                pinchStartPosX = posX;
+                pinchStartPosY = posY;
+            } else {
                 endPreviewDrag();
-                return;
             }
-            startPreviewDrag(e.touches[0].clientX, e.touches[0].clientY);
-        }, { passive: true });
-
-        previewContainer.addEventListener('touchmove', (e) => {
-            if (!isDraggingPreview || !uploadedImage || e.touches.length !== 1) return;
-            e.preventDefault();
-            movePreviewDrag(e.touches[0].clientX, e.touches[0].clientY);
         }, { passive: false });
 
-        previewContainer.addEventListener('touchend', endPreviewDrag);
+        previewContainer.addEventListener('touchmove', (e) => {
+            if (!uploadedImage) return;
+            if (isPinchingPreview && e.touches.length === 2) {
+                e.preventDefault();
+                const dist = getTouchDistance(e.touches[0], e.touches[1]);
+                if (pinchStartDist > 0) {
+                    scale = Math.min(Math.max(pinchStartScale * (dist / pinchStartDist), 0.5), 3);
+                }
+                const mid = getTouchMidpoint(e.touches[0], e.touches[1]);
+                posX = Math.round(pinchStartPosX + (mid.x - pinchStartMidX));
+                posY = Math.round(pinchStartPosY + (mid.y - pinchStartMidY));
+                updatePreview();
+            } else if (isDraggingPreview && e.touches.length === 1) {
+                e.preventDefault();
+                movePreviewDrag(e.touches[0].clientX, e.touches[0].clientY);
+            }
+        }, { passive: false });
+
+        previewContainer.addEventListener('touchend', (e) => {
+            if (e.touches.length === 0) {
+                endPreviewDrag();
+            } else if (e.touches.length === 1 && isPinchingPreview) {
+                isPinchingPreview = false;
+                startPreviewDrag(e.touches[0].clientX, e.touches[0].clientY);
+            } else if (e.touches.length !== 2) {
+                isPinchingPreview = false;
+            }
+        });
         previewContainer.addEventListener('touchcancel', endPreviewDrag);
 
         previewContainer.addEventListener('mousedown', (e) => {
@@ -1770,11 +1827,12 @@
                     defaultPreview.classList.add('hidden');
                     previewContainer.classList.add('has-image');
 
-                    // Reset transformations
-                    scale = 1;
-                    posX = 0;
-                    posY = 0;
+                    // Smart initial zoom & fit (without cropping original image)
+                    previewContainer.classList.add('is-dragging');
+                    applySmartInitialFit();
                     updatePreview();
+                    void previewImage.offsetWidth;
+                    previewContainer.classList.remove('is-dragging');
 
                     // Enable download button
                     downloadBtn.disabled = false;
@@ -1787,11 +1845,48 @@
                         <br><br>
                         <small>জুম ইন/আউট এবং পজিশন ঠিক করুন</small>
                     `;
+
+                    // On mobile/stacked layout, auto-scroll to preview section after upload
+                    const mainContent = document.querySelector('.main-content');
+                    const previewSection = document.querySelector('.preview-section');
+                    if (previewSection && (window.innerWidth <= 768 || (mainContent && getComputedStyle(mainContent).flexDirection === 'column'))) {
+                        setTimeout(() => {
+                            previewSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        }, 120);
+                    }
                 };
                 uploadedImage.src = e.target.result;
             };
 
             reader.readAsDataURL(file);
+        }
+
+        function applySmartInitialFit() {
+            if (!originalImageWidth || !originalImageHeight) {
+                scale = 1;
+                posX = 0;
+                posY = 0;
+                return;
+            }
+
+            const previewSize = previewContainer.clientWidth || 400;
+            const imageAspect = originalImageWidth / originalImageHeight;
+
+            if (imageAspect > 1) {
+                // Landscape: fill frame height cleanly; user can still zoom out or pan horizontally
+                scale = Math.min(imageAspect, 2.5);
+                posX = 0;
+                posY = 0;
+            } else if (imageAspect < 1) {
+                // Portrait: fill frame width and align top near top edge so face/head stays clear above banner
+                scale = Math.min(1 / imageAspect, 2.5);
+                posX = 0;
+                posY = Math.round((previewSize * (scale - 1)) / 2);
+            } else {
+                scale = 1;
+                posX = 0;
+                posY = 0;
+            }
         }
 
         function updatePreview() {
